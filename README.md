@@ -172,7 +172,7 @@ Tested on one setup only:
 | Extra modes (2560x1440 @ 60, 2560x1080 @ 60, 3440x1440 @ 50 / 30), each with RGB 10-bit and HDR | Work; picture checked on the monitor |
 | `-ColorProfile`: generate, install, set as default, uninstall | Works; profile passes Windows' validity check. Colour accuracy not measured, and not viewed with HDR off |
 | HLG, `Range`, 16-bit colour | Not tested (the test monitor does not have them) |
-| `Audio` | After restarting the HDMI audio device, Windows accepts exactly the monitor's formats (adds 24-bit at 44.1 / 48 kHz and 32 kHz; still refuses 96 kHz and multichannel). Not listened to; capture side not tested |
+| `Audio` | After restarting the HDMI audio device, Windows accepts exactly the monitor's formats (adds 24-bit at 44.1 / 48 kHz and 32 kHz; still refuses 96 kHz and multichannel). A 24-bit 48 kHz test tone passed through and was heard on the monitor. Capture side not tested |
 | USB capture while an override is active | Not tested |
 | AMD and Intel graphics | Not tested |
 
