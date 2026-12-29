@@ -1,0 +1,158 @@
+# ripsaw-hd-edid
+
+EDID override for the **Razer Ripsaw HD** capture card's HDMI passthrough on Windows.
+It makes Windows treat the Ripsaw's HDMI input as the monitor that is really connected
+behind it: native resolution, HDR, 10/12-bit colour and extra modes.
+
+Unofficial. Not affiliated with or endorsed by Razer.
+
+## The problem
+
+When a PC feeds the Ripsaw HD's HDMI input, Windows does not see the monitor behind the
+Ripsaw. It sees the Ripsaw itself (monitor ID `RZR0000`), whose EDID says:
+
+- native resolution 3840x2160 @ 60 Hz, whatever monitor is attached
+- no HDR, no BT.2020
+- no 10/12-bit RGB
+- 2560x1440 only at 30 Hz
+
+So a 3440x1440 ultrawide behind the Ripsaw gets a 4K picture scaled down (soft text and
+icons), and Windows offers no HDR switch.
+
+The Ripsaw HD has no vendor driver to fix this: it uses Windows' built-in drivers. What
+Windows believes about the display comes only from the EDID, and Windows has a standard
+way to replace an EDID: the `EDID_OVERRIDE` registry value. This script builds one.
+
+## What it does
+
+It takes the Ripsaw's own EDID and merges in what your monitor really supports. The
+monitor's details come from the EDID that Windows recorded when that monitor was once
+connected **directly** to the PC (ideally by HDMI).
+
+| Feature | What is added | Default |
+|---|---|---|
+| `Native` | Monitor's native resolution as the preferred mode (60 Hz or below) | on |
+| `Hdr` | BT.2020 colorimetry and HDR static metadata (HDR10; HLG if the monitor has it), with the monitor's luminance values | on |
+| `DeepColor` | 10/12/16-bit RGB / 4:4:4, as far as the monitor supports it | on |
+| `ExtraModes` | 2560x1440 @ 60 Hz, plus the monitor's other timings at 60 Hz or below | on |
+| `Range` | Monitor's video capability block (selectable full/limited range), if it has one | on |
+| `Audio` | Monitor's audio formats and speaker layout | **off** |
+
+`Audio` is off by default because the Ripsaw also captures the audio; formats beyond
+its own 2-channel 48 kHz 16-bit PCM may break the sound on the USB capture side.
+
+Without `-Monitor`, only generic features are applied: HDR10 without luminance values,
+10/12-bit colour and 2560x1440 @ 60 Hz.
+
+## What it cannot do
+
+These are limits of the Ripsaw HD's HDMI 2.0 passthrough hardware. No EDID changes them.
+
+- Above 60 Hz. Timings above 60 Hz are left out on purpose.
+- Above 3840x2160 @ 60 Hz (600 MHz pixel clock).
+- VRR / G-Sync / FreeSync, Dolby Vision.
+- Anything on the USB capture side. Capture stays 1080p60, and an HDR signal will
+  probably look washed out in the captured video, because the card does not tone-map.
+
+## Requirements
+
+- Windows 10 or 11, Windows PowerShell 5.1 (built in)
+- Administrator rights (the script asks for them itself)
+- The PC's HDMI output connected to the Ripsaw HD's HDMI **input**
+- For monitor-specific features: the monitor was connected directly to this PC at least
+  once, so Windows has its EDID on record
+
+## Usage
+
+List the monitors Windows has on record:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Install-RipsawHD-EDID.ps1 -ListMonitors
+```
+
+```
+Id      Name         Native              HDR  HDMI
+--      ----         ------              ---  ----
+GSM772E LG HDR WQHD  3440x1440 @ 60 Hz  True  True
+```
+
+`HDMI = False` means the EDID was recorded from another input (for example DisplayPort).
+It can still supply the native resolution, but not the HDMI deep colour flags.
+
+Preview what would be written, without changing anything:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Install-RipsawHD-EDID.ps1 -Monitor GSM772E -DryRun
+```
+
+Install, and restart the display adapter so it applies at once (all screens blank for a
+few seconds; anything using the GPU is interrupted):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Install-RipsawHD-EDID.ps1 -Monitor GSM772E -RestartGpu
+```
+
+Without `-RestartGpu` the change applies after a reboot.
+
+Then open **Settings > System > Display**, select the Ripsaw HD, choose the recommended
+resolution and turn on **Use HDR**.
+
+Pick features yourself:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Install-RipsawHD-EDID.ps1 -Monitor GSM772E -Features Native,Hdr,DeepColor,ExtraModes,Audio -RestartGpu
+```
+
+## Undo
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Install-RipsawHD-EDID.ps1 -Uninstall -RestartGpu
+```
+
+This removes the override; Windows reads the Ripsaw's own EDID again.
+
+If the screen behind the Ripsaw stays black after installing, use another screen (or
+Remote Desktop) to run the uninstall. Nothing is written to the Ripsaw itself.
+
+## What it changes on the PC
+
+- `HKLM\SYSTEM\CurrentControlSet\Enum\DISPLAY\RZR0000\<instance>\Device Parameters\EDID_OVERRIDE`
+  (values `0` and `1`, the two EDID blocks). Removed by `-Uninstall`.
+- `HKLM\SOFTWARE\ripsaw-hd-edid`: a copy of the Ripsaw's hardware EDID, saved before the
+  first override, so later runs build from the real EDID.
+
+The override belongs to the GPU output the Ripsaw is plugged into. After moving it to
+another output, run the script again. After putting a different monitor behind the
+Ripsaw, run it again with that monitor.
+
+## Test status
+
+Tested on one setup only:
+
+- Razer Ripsaw HD (EDID dated 2018 week 40), HDMI passthrough
+- LG "HDR WQHD" 3440x1440 ultrawide behind it
+- NVIDIA GeForce RTX 4070 Ti SUPER, Windows 11 Pro
+
+| Item | Result |
+|---|---|
+| 3440x1440 @ 60 Hz as native mode | Works; picture checked on the monitor |
+| HDR10 through the passthrough | Works; picture checked on the monitor |
+| RGB 10-bit at 3440x1440 @ 60 Hz with HDR | Active per Windows and the NVIDIA driver; picture checked |
+| YCbCr 4:2:2 10-bit at 3840x2160 @ 60 Hz with HDR | Active per Windows and the NVIDIA driver |
+| Extra modes (2560x1440 @ 60, 2560x1080 @ 60, 3440x1440 @ 50 / 30) | Listed by Windows; picture not checked |
+| HLG, `Range`, 16-bit colour | Not tested (the test monitor does not have them) |
+| `Audio` | Generated EDID checked only; not installed or listened to |
+| USB capture while an override is active | Not tested |
+| AMD and Intel graphics | Not tested |
+
+Reports from other setups are welcome.
+
+## Disclaimer
+
+Use at your own risk. The override only changes what Windows believes the display can
+do; a mode the Ripsaw or the monitor cannot handle gives a black screen until you pick
+another mode or uninstall.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
