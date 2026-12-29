@@ -640,4 +640,5 @@ if ($RestartGpu) {
 } else {
     'Reboot (or rerun with -RestartGpu) for the change to take effect.'
 }
+if (-not $Uninstall -and (Test-Feature 'Audio')) { 'Audio formats change only after a reboot: restarting the display adapter does not restart the HDMI audio device.' }
 if (-not $Uninstall) { 'Then: Settings > System > Display > select the Ripsaw HD > choose the recommended resolution and turn on "Use HDR".' }

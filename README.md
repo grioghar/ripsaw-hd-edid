@@ -40,7 +40,9 @@ connected **directly** to the PC (ideally by HDMI).
 | `Audio` | Monitor's audio formats and speaker layout | **off** |
 
 `Audio` is off by default because the Ripsaw also captures the audio; formats beyond
-its own 2-channel 48 kHz 16-bit PCM may break the sound on the USB capture side.
+its own 2-channel 16-bit PCM (44.1 / 48 kHz) may break the sound on the USB capture side.
+Audio changes need a reboot: `-RestartGpu` restarts the display adapter, not the HDMI
+audio device.
 
 ### Colour profile (`-ColorProfile`)
 
@@ -170,7 +172,7 @@ Tested on one setup only:
 | Extra modes (2560x1440 @ 60, 2560x1080 @ 60, 3440x1440 @ 50 / 30), each with RGB 10-bit and HDR | Work; picture checked on the monitor |
 | `-ColorProfile`: generate, install, set as default, uninstall | Works; profile passes Windows' validity check. Colour accuracy not measured, and not viewed with HDR off |
 | HLG, `Range`, 16-bit colour | Not tested (the test monitor does not have them) |
-| `Audio` | Generated EDID checked only; not installed or listened to |
+| `Audio` | After restarting the HDMI audio device, Windows accepts exactly the monitor's formats (adds 24-bit at 44.1 / 48 kHz and 32 kHz; still refuses 96 kHz and multichannel). Not listened to; capture side not tested |
 | USB capture while an override is active | Not tested |
 | AMD and Intel graphics | Not tested |
 
