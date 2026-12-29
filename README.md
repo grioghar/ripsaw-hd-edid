@@ -72,12 +72,13 @@ These are limits of the Ripsaw HD's HDMI 2.0 passthrough hardware. No EDID chang
 - VRR / G-Sync / FreeSync, Dolby Vision.
 - Anything on the USB capture side. Capture stays 1080p60 SDR.
 
-**The override can stop USB capture.** On the test setup, with the PC sending 3440x1440
-@ 60 Hz RGB 10-bit HDR, the capture side delivered no frames at all (OBS showed an empty
-source), while passthrough to the monitor worked. Switching the PC to 1920x1080 @ 60 Hz
-SDR 8-bit brought the captured picture back at once. Which part breaks capture (the 21:9
-resolution, 10-bit, or HDR) is not yet isolated. If you capture as well as pass through,
-expect to pick a mode the capture side accepts while recording, or uninstall the override.
+**The override can stop USB capture.** On the test setup the capture side gave no picture
+at 3440x1440 @ 60 Hz, in HDR 10-bit and in SDR 8-bit alike, while passthrough to the
+monitor worked: the 21:9 resolution alone is enough to break capture. 2560x1440 HDR gave
+no frames either. 3840x2160 HDR was captured, but grey and washed out, because the card
+does not tone-map. 1920x1080 @ 60 Hz SDR 8-bit was captured cleanly. If you capture as
+well as pass through, switch to a 16:9 SDR mode while recording, or feed the Ripsaw from
+its own GPU output without the override.
 
 ## Requirements
 
@@ -179,9 +180,11 @@ Tested on one setup only:
 | `-ColorProfile`: generate, install, set as default, uninstall | Works; profile passes Windows' validity check. Colour accuracy not measured, and not viewed with HDR off |
 | HLG, `Range`, 16-bit colour | Not tested (the test monitor does not have them) |
 | `Audio` | After restarting the HDMI audio device, Windows accepts exactly the monitor's formats (adds 24-bit at 44.1 / 48 kHz and 32 kHz; still refuses 96 kHz and multichannel). A 24-bit 48 kHz test tone passed through and was heard on the monitor. Capture side not tested |
-| USB capture at 3440x1440 @ 60 RGB 10-bit HDR (override active) | **No frames** in OBS on a Mac |
-| USB capture at 1920x1080 @ 60 SDR 8-bit (override active) | Works; clean picture in OBS |
-| USB capture in other modes, and captured audio with 24-bit | Not tested |
+| USB capture at 3440x1440 @ 60, HDR 10-bit or SDR 8-bit (override active) | **No picture** in OBS on a Mac |
+| USB capture at 2560x1440 @ 60 HDR 10-bit (override active) | **No frames** |
+| USB capture at 3840x2160 @ 60 HDR 8-bit (override active) | Picture, but grey and washed out (HDR is not tone-mapped) |
+| USB capture at 1920x1080 @ 60 SDR 8-bit (override active) | Works; clean picture, correct colour |
+| USB capture at 3840x2160 and 2560x1440 in SDR; captured audio | Not tested |
 | AMD and Intel graphics | Not tested |
 
 Reports from other setups are welcome.
