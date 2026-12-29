@@ -49,8 +49,10 @@ EDID (primaries, white point, gamma), installs it, and sets it as the Ripsaw dis
 default for the current user. This is what a monitor "driver" from the manufacturer
 normally provides.
 
-- Windows applies ordinary ICC profiles only while **HDR is off**. With HDR on, Windows
-  uses the colour data in the EDID instead, which the `Color` feature supplies.
+- Windows applies ICC profiles only while **HDR is off**. With HDR on, Windows uses the
+  colour data in the EDID instead, which the `Color` feature supplies.
+- With HDR off, Windows 11 may run the display in automatic colour management mode, which
+  has its own default-profile slot. The script sets the profile in both slots.
 - The values are the nominal ones the manufacturer wrote into the EDID, not a
   measurement of your panel. Only a colorimeter gives a profile for your own unit.
 - Do not reuse a manufacturer profile from a different model, even one with the same

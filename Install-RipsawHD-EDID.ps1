@@ -479,8 +479,10 @@ public class RipsawColorApi {
     }
     public static bool Install(string path) { return InstallColorProfileW(IntPtr.Zero, path); }
     public static bool Uninstall(string name) { return UninstallColorProfileW(IntPtr.Zero, name, true); }
-    public static int Associate(string name) { return ColorProfileAddDisplayAssociation(1, name, Adapter, Source, true, false); }
-    public static int Dissociate(string name) { return ColorProfileRemoveDisplayAssociation(1, name, Adapter, Source, false); }
+    // Windows keeps two default-profile slots per display: the standard one, and one used while
+    // automatic colour management (advanced colour) is active. advancedColor selects the slot.
+    public static int Associate(string name, bool advancedColor) { return ColorProfileAddDisplayAssociation(1, name, Adapter, Source, true, advancedColor); }
+    public static int Dissociate(string name, bool advancedColor) { return ColorProfileRemoveDisplayAssociation(1, name, Adapter, Source, advancedColor); }
 }
 '@
 }
@@ -499,9 +501,11 @@ function Install-DisplayProfile([string]$name, [byte[]]$bytes) {
         if (-not [RipsawColorApi]::Install($tmp)) { throw "Windows refused to install the colour profile $name." }
     } finally { Remove-Item $tmpDir -Recurse -Force -ErrorAction SilentlyContinue }
     if ([RipsawColorApi]::FindDisplay('RZR0000')) {
-        $hr = [RipsawColorApi]::Associate($name)
+        $hr = [RipsawColorApi]::Associate($name, $false)
         if ($hr -ne 0) { throw ('Could not set the colour profile as default (0x{0:X8}).' -f $hr) }
+        $hrAc = [RipsawColorApi]::Associate($name, $true)
         "Colour profile: installed $name and set as default for the Ripsaw HD display (applies while HDR is off)."
+        if ($hrAc -ne 0) { 'Colour profile: could not set it for automatic colour management mode (0x{0:X8}); it applies in standard colour mode only.' -f $hrAc }
     } else {
         "Colour profile: installed $name, but the Ripsaw HD display is not active, so it was not set as default. Run again when it is."
     }
@@ -514,7 +518,7 @@ function Remove-DisplayProfiles {
     Initialize-ColorApi
     $active = [RipsawColorApi]::FindDisplay('RZR0000')
     foreach ($f in $files) {
-        if ($active) { [void][RipsawColorApi]::Dissociate($f.Name) }
+        if ($active) { [void][RipsawColorApi]::Dissociate($f.Name, $false); [void][RipsawColorApi]::Dissociate($f.Name, $true) }
         [void][RipsawColorApi]::Uninstall($f.Name)
         if (Test-Path $f.FullName) { "Colour profile: could not remove $($f.Name)." } else { "Colour profile: removed $($f.Name)." }
     }
