@@ -141,7 +141,7 @@ Tested on one setup only:
 | RGB 10-bit at 3440x1440 @ 60 Hz with HDR | Active per Windows and the NVIDIA driver; picture checked |
 | YCbCr 4:2:2 10-bit at 3840x2160 @ 60 Hz with HDR | Active per Windows and the NVIDIA driver |
 | Monitor's colour primaries, white point and gamma | In the EDID Windows reads back; colour accuracy not measured |
-| Extra modes (2560x1440 @ 60, 2560x1080 @ 60, 3440x1440 @ 50 / 30) | Listed by Windows; picture not checked |
+| Extra modes (2560x1440 @ 60, 2560x1080 @ 60, 3440x1440 @ 50 / 30), each with RGB 10-bit and HDR | Work; picture checked on the monitor |
 | HLG, `Range`, 16-bit colour | Not tested (the test monitor does not have them) |
 | `Audio` | Generated EDID checked only; not installed or listened to |
 | USB capture while an override is active | Not tested |
