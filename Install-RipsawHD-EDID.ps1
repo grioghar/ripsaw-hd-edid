@@ -11,8 +11,10 @@ EDID override (the EDID_OVERRIDE registry value) built from the Ripsaw's own EDI
 what the monitor behind it really supports, taken from the EDID Windows recorded when
 that monitor was once connected directly to this PC.
 
-Features (-Features, comma separated; default: Native,Hdr,DeepColor,ExtraModes,Range):
+Features (-Features, comma separated; default: Native,Color,Hdr,DeepColor,ExtraModes,Range):
   Native      Monitor's native resolution as the preferred mode (60 Hz or below)
+  Color       Monitor's colour primaries, white point and gamma (Windows uses these for
+              HDR and automatic colour management)
   Hdr         BT.2020 colorimetry + HDR static metadata (HDR10, HLG if the monitor has it)
   DeepColor   10/12/16-bit RGB / 4:4:4 over HDMI, as far as the monitor supports it
   ExtraModes  2560x1440@60 plus the monitor's other timings (60 Hz or below)
@@ -36,7 +38,7 @@ param(
     # Monitor behind the Ripsaw: its ID (e.g. GSM772E) or part of its name, as shown by -ListMonitors.
     # Without it only generic features are applied (HDR10, 10/12-bit, 2560x1440@60).
     [string]$Monitor,
-    [string[]]$Features = @('Native', 'Hdr', 'DeepColor', 'ExtraModes', 'Range'),
+    [string[]]$Features = @('Native', 'Color', 'Hdr', 'DeepColor', 'ExtraModes', 'Range'),
     [switch]$ListMonitors,   # list the monitors Windows has an EDID for, then exit
     [switch]$Uninstall,      # remove the override
     [switch]$DryRun,         # build and print the new EDID, change nothing
@@ -49,7 +51,7 @@ $backupKey   = 'HKLM:\SOFTWARE\ripsaw-hd-edid'   # hardware EDID saved before th
 $maxClockMHz = 600
 $maxHz       = 61
 
-$allFeatures = 'Native', 'Hdr', 'DeepColor', 'ExtraModes', 'Range', 'Audio'
+$allFeatures = 'Native', 'Color', 'Hdr', 'DeepColor', 'ExtraModes', 'Range', 'Audio'
 $Features = @($Features | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 foreach ($f in $Features) { if ($allFeatures -notcontains $f) { throw "Unknown feature '$f'. Valid: $($allFeatures -join ', ')" } }
 function Test-Feature([string]$name) { $Features -contains $name }
@@ -225,6 +227,19 @@ function Build-Edid([byte[]]$src, [byte[]]$mon) {
     }
     $first = Get-Dtd $base 54
     if ($first) { $used[$first.Key] = $true }
+
+    # Color: monitor's gamma and chromaticity (red, green, blue, white point).
+    if ((Test-Feature 'Color') -and $mon) {
+        $base[23] = $mon[23]
+        [Array]::Copy($mon, 25, $base, 25, 10)
+        $xy = foreach ($i in 0..7) {
+            $lo = [int]$mon[25 + [int][math]::Floor($i / 4)]
+            ([int]$mon[27 + $i] * 4 + (($lo -shr (6 - 2 * ($i % 4))) -band 3)) / 1024.0
+        }
+        [void]$notes.Add(('Colour: monitor primaries R({0:N3},{1:N3}) G({2:N3},{3:N3}) B({4:N3},{5:N3}) W({6:N3},{7:N3}), gamma {8:N2}' -f ($xy + (([int]$mon[23] + 100) / 100.0))))
+    } elseif (Test-Feature 'Color') {
+        [void]$notes.Add('Colour: skipped, needs -Monitor')
+    }
 
     # ExtraModes: 2560x1440@60 in the second base slot, the monitor's other timings in the extension.
     $extTimings = New-Object System.Collections.ArrayList

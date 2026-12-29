@@ -32,6 +32,7 @@ connected **directly** to the PC (ideally by HDMI).
 | Feature | What is added | Default |
 |---|---|---|
 | `Native` | Monitor's native resolution as the preferred mode (60 Hz or below) | on |
+| `Color` | Monitor's colour primaries, white point and gamma, which Windows uses for HDR and automatic colour management | on |
 | `Hdr` | BT.2020 colorimetry and HDR static metadata (HDR10; HLG if the monitor has it), with the monitor's luminance values | on |
 | `DeepColor` | 10/12/16-bit RGB / 4:4:4, as far as the monitor supports it | on |
 | `ExtraModes` | 2560x1440 @ 60 Hz, plus the monitor's other timings at 60 Hz or below | on |
@@ -139,6 +140,7 @@ Tested on one setup only:
 | HDR10 through the passthrough | Works; picture checked on the monitor |
 | RGB 10-bit at 3440x1440 @ 60 Hz with HDR | Active per Windows and the NVIDIA driver; picture checked |
 | YCbCr 4:2:2 10-bit at 3840x2160 @ 60 Hz with HDR | Active per Windows and the NVIDIA driver |
+| Monitor's colour primaries, white point and gamma | In the EDID Windows reads back; colour accuracy not measured |
 | Extra modes (2560x1440 @ 60, 2560x1080 @ 60, 3440x1440 @ 50 / 30) | Listed by Windows; picture not checked |
 | HLG, `Range`, 16-bit colour | Not tested (the test monitor does not have them) |
 | `Audio` | Generated EDID checked only; not installed or listened to |
