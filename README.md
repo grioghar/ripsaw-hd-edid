@@ -70,8 +70,14 @@ These are limits of the Ripsaw HD's HDMI 2.0 passthrough hardware. No EDID chang
 - Above 60 Hz. Timings above 60 Hz are left out on purpose.
 - Above 3840x2160 @ 60 Hz (600 MHz pixel clock).
 - VRR / G-Sync / FreeSync, Dolby Vision.
-- Anything on the USB capture side. Capture stays 1080p60, and an HDR signal will
-  probably look washed out in the captured video, because the card does not tone-map.
+- Anything on the USB capture side. Capture stays 1080p60 SDR.
+
+**The override can stop USB capture.** On the test setup, with the PC sending 3440x1440
+@ 60 Hz RGB 10-bit HDR, the capture side delivered no frames at all (OBS showed an empty
+source), while passthrough to the monitor worked. Switching the PC to 1920x1080 @ 60 Hz
+SDR 8-bit brought the captured picture back at once. Which part breaks capture (the 21:9
+resolution, 10-bit, or HDR) is not yet isolated. If you capture as well as pass through,
+expect to pick a mode the capture side accepts while recording, or uninstall the override.
 
 ## Requirements
 
@@ -173,7 +179,9 @@ Tested on one setup only:
 | `-ColorProfile`: generate, install, set as default, uninstall | Works; profile passes Windows' validity check. Colour accuracy not measured, and not viewed with HDR off |
 | HLG, `Range`, 16-bit colour | Not tested (the test monitor does not have them) |
 | `Audio` | After restarting the HDMI audio device, Windows accepts exactly the monitor's formats (adds 24-bit at 44.1 / 48 kHz and 32 kHz; still refuses 96 kHz and multichannel). A 24-bit 48 kHz test tone passed through and was heard on the monitor. Capture side not tested |
-| USB capture while an override is active | Not tested |
+| USB capture at 3440x1440 @ 60 RGB 10-bit HDR (override active) | **No frames** in OBS on a Mac |
+| USB capture at 1920x1080 @ 60 SDR 8-bit (override active) | Works; clean picture in OBS |
+| USB capture in other modes, and captured audio with 24-bit | Not tested |
 | AMD and Intel graphics | Not tested |
 
 Reports from other setups are welcome.
