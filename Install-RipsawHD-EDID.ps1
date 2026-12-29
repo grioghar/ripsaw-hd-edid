@@ -31,6 +31,8 @@ Hardware limits that no override can change: 60 Hz, 600 MHz (HDMI 2.0), no VRR.
 .EXAMPLE
 .\Install-RipsawHD-EDID.ps1 -Monitor "LG HDR" -Features Native,Hdr -DryRun
 .EXAMPLE
+.\Install-RipsawHD-EDID.ps1 -Monitor GSM772E -ColorProfile -RestartGpu
+.EXAMPLE
 .\Install-RipsawHD-EDID.ps1 -Uninstall -RestartGpu
 #>
 [CmdletBinding()]
@@ -39,6 +41,9 @@ param(
     # Without it only generic features are applied (HDR10, 10/12-bit, 2560x1440@60).
     [string]$Monitor,
     [string[]]$Features = @('Native', 'Color', 'Hdr', 'DeepColor', 'ExtraModes', 'Range'),
+    # Also generate an ICC profile from the monitor's EDID and set it as the Ripsaw display's
+    # default for the current user. Needs -Monitor. Windows applies it only while HDR is off.
+    [switch]$ColorProfile,
     [switch]$ListMonitors,   # list the monitors Windows has an EDID for, then exit
     [switch]$Uninstall,      # remove the override
     [switch]$DryRun,         # build and print the new EDID, change nothing
@@ -339,6 +344,182 @@ function Build-Edid([byte[]]$src, [byte[]]$mon) {
     @{ Edid = [byte[]]($base + $ext); Notes = $notes }
 }
 
+# ---------- ICC colour profile (-ColorProfile) ----------
+
+function Mul3($a, $b) {
+    $r = New-Object 'double[,]' 3, 3
+    for ($i = 0; $i -lt 3; $i++) { for ($j = 0; $j -lt 3; $j++) { $s = 0.0; for ($k = 0; $k -lt 3; $k++) { $s += $a[$i, $k] * $b[$k, $j] }; $r[$i, $j] = $s } }
+    return , $r
+}
+function MulV($a, [double[]]$v) {
+    $r = New-Object double[] 3
+    for ($i = 0; $i -lt 3; $i++) { $r[$i] = $a[$i, 0] * $v[0] + $a[$i, 1] * $v[1] + $a[$i, 2] * $v[2] }
+    return , $r
+}
+function Inv3($m) {
+    $det = $m[0,0]*($m[1,1]*$m[2,2]-$m[1,2]*$m[2,1]) - $m[0,1]*($m[1,0]*$m[2,2]-$m[1,2]*$m[2,0]) + $m[0,2]*($m[1,0]*$m[2,1]-$m[1,1]*$m[2,0])
+    $r = New-Object 'double[,]' 3, 3
+    $r[0,0] =  ($m[1,1]*$m[2,2]-$m[1,2]*$m[2,1])/$det; $r[0,1] = -($m[0,1]*$m[2,2]-$m[0,2]*$m[2,1])/$det; $r[0,2] =  ($m[0,1]*$m[1,2]-$m[0,2]*$m[1,1])/$det
+    $r[1,0] = -($m[1,0]*$m[2,2]-$m[1,2]*$m[2,0])/$det; $r[1,1] =  ($m[0,0]*$m[2,2]-$m[0,2]*$m[2,0])/$det; $r[1,2] = -($m[0,0]*$m[1,2]-$m[0,2]*$m[1,0])/$det
+    $r[2,0] =  ($m[1,0]*$m[2,1]-$m[1,1]*$m[2,0])/$det; $r[2,1] = -($m[0,0]*$m[2,1]-$m[0,1]*$m[2,0])/$det; $r[2,2] =  ($m[0,0]*$m[1,1]-$m[0,1]*$m[1,0])/$det
+    return , $r
+}
+function ConvertTo-Xyz([double]$x, [double]$y) { return , [double[]]@(($x / $y), 1.0, ((1 - $x - $y) / $y)) }
+
+# RGB colorants adapted to D50 (Bradford), native white and the adaptation matrix,
+# from xy chromaticities in the order Rx,Ry,Gx,Gy,Bx,By,Wx,Wy.
+function Get-Colorants([double[]]$xy) {
+    $r = ConvertTo-Xyz $xy[0] $xy[1]; $g = ConvertTo-Xyz $xy[2] $xy[3]; $b = ConvertTo-Xyz $xy[4] $xy[5]; $w = ConvertTo-Xyz $xy[6] $xy[7]
+    $m = New-Object 'double[,]' 3, 3
+    for ($i = 0; $i -lt 3; $i++) { $m[$i, 0] = $r[$i]; $m[$i, 1] = $g[$i]; $m[$i, 2] = $b[$i] }
+    $s = MulV (Inv3 $m) $w
+    for ($i = 0; $i -lt 3; $i++) { for ($j = 0; $j -lt 3; $j++) { $m[$i, $j] = $m[$i, $j] * $s[$j] } }
+    $brad = New-Object 'double[,]' 3, 3
+    $vals = 0.8951, 0.2664, -0.1614, -0.7502, 1.7135, 0.0367, 0.0389, -0.0685, 1.0296
+    for ($i = 0; $i -lt 9; $i++) { $brad[[int][math]::Floor($i / 3), ($i % 3)] = $vals[$i] }
+    $cs = MulV $brad $w; $cd = MulV $brad ([double[]]@(0.9642, 1.0, 0.8249))
+    $diag = New-Object 'double[,]' 3, 3
+    for ($i = 0; $i -lt 3; $i++) { $diag[$i, $i] = $cd[$i] / $cs[$i] }
+    $chad = Mul3 (Inv3 $brad) (Mul3 $diag $brad)
+    @{ M = (Mul3 $chad $m); White = $w; Chad = $chad }
+}
+
+function ConvertTo-BE32([long]$v) { return , [byte[]]@((($v -shr 24) -band 0xFF), (($v -shr 16) -band 0xFF), (($v -shr 8) -band 0xFF), ($v -band 0xFF)) }
+function ConvertTo-S15([double]$v) { $n = [long][math]::Round($v * 65536); if ($n -lt 0) { $n += 4294967296 }; return (ConvertTo-BE32 $n) }
+function ConvertTo-Sig([string]$s) { return , [Text.Encoding]::ASCII.GetBytes($s) }
+function ConvertTo-XyzTag([double[]]$v) { return , [byte[]]((ConvertTo-Sig 'XYZ ') + (ConvertTo-BE32 0) + (ConvertTo-S15 $v[0]) + (ConvertTo-S15 $v[1]) + (ConvertTo-S15 $v[2])) }
+
+# ICC v2.1 matrix/TRC display profile from an EDID's chromaticity and gamma.
+function New-EdidIccProfile([byte[]]$edid, [string]$description) {
+    $ref = Get-Colorants ([double[]]@(0.64, 0.33, 0.30, 0.60, 0.15, 0.06, 0.3127, 0.3290))   # sRGB must give the standard values
+    $refM = $ref.M
+    $d0 = $refM[0, 0] - 0.4361; $d1 = $refM[1, 1] - 0.7169; $d2 = $refM[2, 2] - 0.7141
+    if ([math]::Abs($d0) -gt 0.0006 -or [math]::Abs($d1) -gt 0.0006 -or [math]::Abs($d2) -gt 0.0006) { throw 'Colour math self-test failed.' }
+    $xy = foreach ($i in 0..7) {
+        $lo = [int]$edid[25 + [int][math]::Floor($i / 4)]
+        ([int]$edid[27 + $i] * 4 + (($lo -shr (6 - 2 * ($i % 4))) -band 3)) / 1024.0
+    }
+    if ($xy[1] -le 0 -or $xy[3] -le 0 -or $xy[5] -le 0 -or $xy[7] -le 0) { throw 'The monitor EDID has no usable chromaticity data.' }
+    $gamma = 2.2
+    if ($edid[23] -ne 0xFF) { $gamma = ([int]$edid[23] + 100) / 100.0 }
+    $c = Get-Colorants ([double[]]$xy)
+
+    $descBytes = [byte[]]([Text.Encoding]::ASCII.GetBytes($description) + [byte]0)
+    $desc = [byte[]]((ConvertTo-Sig 'desc') + (ConvertTo-BE32 0) + (ConvertTo-BE32 $descBytes.Length) + $descBytes + (New-Object byte[] 78))
+    $cprt = [byte[]]((ConvertTo-Sig 'text') + (ConvertTo-BE32 0) + [Text.Encoding]::ASCII.GetBytes('Generated from the monitor EDID. No copyright claimed.') + [byte]0)
+    $g8 = [int][math]::Round($gamma * 256)
+    $curv = [byte[]]((ConvertTo-Sig 'curv') + (ConvertTo-BE32 0) + (ConvertTo-BE32 1) + [byte[]]@((($g8 -shr 8) -band 0xFF), ($g8 -band 0xFF)))
+    $chad = [byte[]]((ConvertTo-Sig 'sf32') + (ConvertTo-BE32 0))
+    $chadM = $c.Chad; $colM = $c.M
+    foreach ($i in 0..2) { foreach ($j in 0..2) { $v = $chadM[$i, $j]; $chad = [byte[]]($chad + (ConvertTo-S15 $v)) } }
+    $tags = [ordered]@{ desc = $desc; cprt = $cprt; wtpt = (ConvertTo-XyzTag $c.White) }
+    $col = 0
+    foreach ($t in 'rXYZ', 'gXYZ', 'bXYZ') { $tags[$t] = ConvertTo-XyzTag ([double[]]@($colM[0, $col], $colM[1, $col], $colM[2, $col])); $col++ }
+    foreach ($t in 'rTRC', 'gTRC', 'bTRC') { $tags[$t] = $curv }
+    $tags['chad'] = $chad
+
+    $tableSize = 4 + 12 * $tags.Count
+    $data = New-Object System.Collections.Generic.List[byte]
+    $table = New-Object System.Collections.Generic.List[byte]
+    $table.AddRange([byte[]](ConvertTo-BE32 $tags.Count))
+    $curvOffset = 0
+    foreach ($name in $tags.Keys) {
+        $bytes = [byte[]]$tags[$name]
+        if ($name -eq 'gTRC' -or $name -eq 'bTRC') { $off = $curvOffset }     # the three curves share one element
+        else {
+            $off = 128 + $tableSize + $data.Count
+            $data.AddRange($bytes)
+            $pad = (4 - ($bytes.Length % 4)) % 4
+            if ($pad) { $data.AddRange((New-Object byte[] $pad)) }
+            if ($name -eq 'rTRC') { $curvOffset = $off }
+        }
+        $table.AddRange([byte[]]((ConvertTo-Sig $name) + (ConvertTo-BE32 $off) + (ConvertTo-BE32 $bytes.Length)))
+    }
+    $total = 128 + $tableSize + $data.Count
+    $now = (Get-Date).ToUniversalTime()
+    $hdr = New-Object System.Collections.Generic.List[byte]
+    $hdr.AddRange([byte[]]((ConvertTo-BE32 $total) + (ConvertTo-BE32 0) + [byte[]]@(2, 0x10, 0, 0) + (ConvertTo-Sig 'mntr') + (ConvertTo-Sig 'RGB ') + (ConvertTo-Sig 'XYZ ')))
+    foreach ($v in $now.Year, $now.Month, $now.Day, $now.Hour, $now.Minute, $now.Second) { $hdr.AddRange([byte[]]@((($v -shr 8) -band 0xFF), ($v -band 0xFF))) }
+    $hdr.AddRange([byte[]]((ConvertTo-Sig 'acsp') + (ConvertTo-Sig 'MSFT') + (New-Object byte[] 24) + (ConvertTo-S15 0.9642) + (ConvertTo-S15 1.0) + (ConvertTo-S15 0.8249)))
+    $hdr.AddRange((New-Object byte[] (128 - $hdr.Count)))
+    return , [byte[]]($hdr.ToArray() + $table.ToArray() + $data.ToArray())
+}
+
+function Initialize-ColorApi {
+    if ('RipsawColorApi' -as [type]) { return }
+    Add-Type @'
+using System; using System.Runtime.InteropServices;
+public class RipsawColorApi {
+    [DllImport("user32.dll")] static extern int GetDisplayConfigBufferSizes(uint f, out uint np, out uint nm);
+    [DllImport("user32.dll")] static extern int QueryDisplayConfig(uint f, ref uint np, IntPtr p, ref uint nm, IntPtr m, IntPtr z);
+    [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(IntPtr req);
+    [DllImport("mscms.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool InstallColorProfileW(IntPtr machine, string path);
+    [DllImport("mscms.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool UninstallColorProfileW(IntPtr machine, string name, bool delete);
+    [DllImport("mscms.dll", CharSet = CharSet.Unicode)] static extern int ColorProfileAddDisplayAssociation(int scope, string name, long adapter, uint sourceId, bool setDefault, bool advancedColor);
+    [DllImport("mscms.dll", CharSet = CharSet.Unicode)] static extern int ColorProfileRemoveDisplayAssociation(int scope, string name, long adapter, uint sourceId, bool advancedColor);
+    public static long Adapter; public static uint Source;
+    // Finds the active display whose monitor device path contains monId (e.g. RZR0000).
+    public static bool FindDisplay(string monId) {
+        uint np, nm; if (GetDisplayConfigBufferSizes(2, out np, out nm) != 0) return false;
+        IntPtr p = Marshal.AllocHGlobal((int)np * 72), m = Marshal.AllocHGlobal((int)nm * 64), n = Marshal.AllocHGlobal(420);
+        try {
+            if (QueryDisplayConfig(2, ref np, p, ref nm, m, IntPtr.Zero) != 0) return false;
+            for (int i = 0; i < np; i++) {
+                for (int k = 0; k < 420; k++) Marshal.WriteByte(n, k, 0);
+                Marshal.WriteInt32(n, 0, 2); Marshal.WriteInt32(n, 4, 420);
+                Marshal.WriteInt64(n, 8, Marshal.ReadInt64(p, i * 72 + 20)); Marshal.WriteInt32(n, 16, Marshal.ReadInt32(p, i * 72 + 28));
+                if (DisplayConfigGetDeviceInfo(n) != 0) continue;
+                string path = Marshal.PtrToStringUni(new IntPtr(n.ToInt64() + 164));
+                if (path != null && path.IndexOf(monId, StringComparison.OrdinalIgnoreCase) >= 0) {
+                    Adapter = Marshal.ReadInt64(p, i * 72); Source = (uint)Marshal.ReadInt32(p, i * 72 + 8); return true;
+                }
+            }
+            return false;
+        } finally { Marshal.FreeHGlobal(p); Marshal.FreeHGlobal(m); Marshal.FreeHGlobal(n); }
+    }
+    public static bool Install(string path) { return InstallColorProfileW(IntPtr.Zero, path); }
+    public static bool Uninstall(string name) { return UninstallColorProfileW(IntPtr.Zero, name, true); }
+    public static int Associate(string name) { return ColorProfileAddDisplayAssociation(1, name, Adapter, Source, true, false); }
+    public static int Dissociate(string name) { return ColorProfileRemoveDisplayAssociation(1, name, Adapter, Source, false); }
+}
+'@
+}
+
+$colorDir = Join-Path $env:WINDIR 'System32\spool\drivers\color'
+
+# Installs the profile and makes it the current user's default for the Ripsaw display.
+function Install-DisplayProfile([string]$name, [byte[]]$bytes) {
+    Initialize-ColorApi
+    $tmpDir = Join-Path $env:TEMP ('ripsaw-hd-edid-' + [guid]::NewGuid().ToString('N'))
+    New-Item $tmpDir -ItemType Directory | Out-Null
+    try {
+        $tmp = Join-Path $tmpDir $name
+        [IO.File]::WriteAllBytes($tmp, $bytes)
+        if (Test-Path (Join-Path $colorDir $name)) { [void][RipsawColorApi]::Uninstall($name) }
+        if (-not [RipsawColorApi]::Install($tmp)) { throw "Windows refused to install the colour profile $name." }
+    } finally { Remove-Item $tmpDir -Recurse -Force -ErrorAction SilentlyContinue }
+    if ([RipsawColorApi]::FindDisplay('RZR0000')) {
+        $hr = [RipsawColorApi]::Associate($name)
+        if ($hr -ne 0) { throw ('Could not set the colour profile as default (0x{0:X8}).' -f $hr) }
+        "Colour profile: installed $name and set as default for the Ripsaw HD display (applies while HDR is off)."
+    } else {
+        "Colour profile: installed $name, but the Ripsaw HD display is not active, so it was not set as default. Run again when it is."
+    }
+}
+
+# Removes every profile this script installed (RipsawHD-*-EDID.icm).
+function Remove-DisplayProfiles {
+    $files = @(Get-ChildItem $colorDir -Filter 'RipsawHD-*-EDID.icm' -ErrorAction SilentlyContinue)
+    if (-not $files) { return }
+    Initialize-ColorApi
+    $active = [RipsawColorApi]::FindDisplay('RZR0000')
+    foreach ($f in $files) {
+        if ($active) { [void][RipsawColorApi]::Dissociate($f.Name) }
+        [void][RipsawColorApi]::Uninstall($f.Name)
+        if (Test-Path $f.FullName) { "Colour profile: could not remove $($f.Name)." } else { "Colour profile: removed $($f.Name)." }
+    }
+}
+
 # ---------- main ----------
 
 if ($ListMonitors) {
@@ -355,6 +536,30 @@ if ($ListMonitors) {
     return
 }
 
+$instances = @(Get-ChildItem $enumRoot -ErrorAction SilentlyContinue)
+if (-not $instances) { throw "No Ripsaw HD monitor entry found under $enumRoot. Is its HDMI input connected to this PC?" }
+
+$monEdid = $null; $monMatch = $null
+if ($Monitor -and -not $Uninstall) {
+    $match = @(Get-StoredMonitors | Where-Object { $_.Id -eq $Monitor -or $_.Name -like "*$Monitor*" })
+    if ($match.Count -eq 0) { throw "No stored monitor matches '$Monitor'. Run with -ListMonitors. The monitor must have been connected directly to this PC once." }
+    if ($match.Count -gt 1) { throw "'$Monitor' matches several monitors: $(($match | ForEach-Object { $_.Id }) -join ', '). Use the ID." }
+    $monMatch = $match[0]
+    $monEdid = $monMatch.Edid
+    "Monitor: $($monMatch.Id) '$($monMatch.Name)'"
+}
+
+# Colour profile: per user and needs no admin rights, so it runs here, before elevation
+# (the elevated copy is started without -ColorProfile).
+if ($ColorProfile -and -not $Uninstall) {
+    if (-not $monEdid) { throw '-ColorProfile needs -Monitor.' }
+    $profileName = "RipsawHD-$($monMatch.Id)-EDID.icm"
+    $profileBytes = New-EdidIccProfile $monEdid "$($monMatch.Name) ($($monMatch.Id)) via Ripsaw HD, from EDID"
+    if ($DryRun) { "Colour profile: would install $profileName ($($profileBytes.Length) bytes) and set it as default for the Ripsaw HD display." }
+    else { Install-DisplayProfile $profileName $profileBytes }
+}
+if ($Uninstall -and -not $DryRun) { Remove-DisplayProfiles }
+
 # Self-elevate (not needed for -DryRun).
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -368,18 +573,6 @@ if (-not $DryRun -and -not $isAdmin) {
     if ($RestartGpu) { $a += '-RestartGpu' }
     Start-Process powershell.exe -Verb RunAs -ArgumentList $a
     return
-}
-
-$instances = @(Get-ChildItem $enumRoot -ErrorAction SilentlyContinue)
-if (-not $instances) { throw "No Ripsaw HD monitor entry found under $enumRoot. Is its HDMI input connected to this PC?" }
-
-$monEdid = $null
-if ($Monitor -and -not $Uninstall) {
-    $match = @(Get-StoredMonitors | Where-Object { $_.Id -eq $Monitor -or $_.Name -like "*$Monitor*" })
-    if ($match.Count -eq 0) { throw "No stored monitor matches '$Monitor'. Run with -ListMonitors. The monitor must have been connected directly to this PC once." }
-    if ($match.Count -gt 1) { throw "'$Monitor' matches several monitors: $(($match | ForEach-Object { $_.Id }) -join ', '). Use the ID." }
-    $monEdid = $match[0].Edid
-    "Monitor: $($match[0].Id) '$($match[0].Name)'"
 }
 
 foreach ($inst in $instances) {
@@ -405,6 +598,11 @@ foreach ($inst in $instances) {
     } else {
         $src = ConvertFrom-Hex $factoryEdidHex
         'Note: an override is already active and no saved hardware EDID exists; using the built-in Ripsaw HD factory EDID.'
+        if (-not $DryRun) {
+            # Remember it: after an uninstall the registry still shows the old override until the next restart.
+            if (-not (Test-Path $backupKey)) { New-Item $backupKey | Out-Null }
+            Set-ItemProperty $backupKey -Name $name -Value $src -Type Binary
+        }
     }
     if (-not ((Test-Checksum $src 0) -and (Test-Checksum $src 128))) { throw "Ripsaw EDID for $name has a bad checksum." }
 

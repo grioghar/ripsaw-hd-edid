@@ -42,6 +42,20 @@ connected **directly** to the PC (ideally by HDMI).
 `Audio` is off by default because the Ripsaw also captures the audio; formats beyond
 its own 2-channel 48 kHz 16-bit PCM may break the sound on the USB capture side.
 
+### Colour profile (`-ColorProfile`)
+
+With `-ColorProfile` the script also generates an ICC display profile from the monitor's
+EDID (primaries, white point, gamma), installs it, and sets it as the Ripsaw display's
+default for the current user. This is what a monitor "driver" from the manufacturer
+normally provides.
+
+- Windows applies ordinary ICC profiles only while **HDR is off**. With HDR on, Windows
+  uses the colour data in the EDID instead, which the `Color` feature supplies.
+- The values are the nominal ones the manufacturer wrote into the EDID, not a
+  measurement of your panel. Only a colorimeter gives a profile for your own unit.
+- Do not reuse a manufacturer profile from a different model, even one with the same
+  name: its gamut can be very different.
+
 Without `-Monitor`, only generic features are applied: HDR10 without luminance values,
 10/12-bit colour and 2560x1440 @ 60 Hz.
 
@@ -98,6 +112,12 @@ Without `-RestartGpu` the change applies after a reboot.
 Then open **Settings > System > Display**, select the Ripsaw HD, choose the recommended
 resolution and turn on **Use HDR**.
 
+Also install a colour profile generated from the monitor's EDID:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Install-RipsawHD-EDID.ps1 -Monitor GSM772E -ColorProfile -RestartGpu
+```
+
 Pick features yourself:
 
 ```powershell
@@ -110,7 +130,8 @@ powershell -ExecutionPolicy Bypass -File .\Install-RipsawHD-EDID.ps1 -Monitor GS
 powershell -ExecutionPolicy Bypass -File .\Install-RipsawHD-EDID.ps1 -Uninstall -RestartGpu
 ```
 
-This removes the override; Windows reads the Ripsaw's own EDID again.
+This removes the override and any colour profile the script installed; Windows reads the
+Ripsaw's own EDID again.
 
 If the screen behind the Ripsaw stays black after installing, use another screen (or
 Remote Desktop) to run the uninstall. Nothing is written to the Ripsaw itself.
@@ -121,6 +142,9 @@ Remote Desktop) to run the uninstall. Nothing is written to the Ripsaw itself.
   (values `0` and `1`, the two EDID blocks). Removed by `-Uninstall`.
 - `HKLM\SOFTWARE\ripsaw-hd-edid`: a copy of the Ripsaw's hardware EDID, saved before the
   first override, so later runs build from the real EDID.
+- With `-ColorProfile`: a file `RipsawHD-<monitor ID>-EDID.icm` in
+  `C:\Windows\System32\spool\drivers\color`, and the current user's default profile for
+  the Ripsaw display. Removed by `-Uninstall`.
 
 The override belongs to the GPU output the Ripsaw is plugged into. After moving it to
 another output, run the script again. After putting a different monitor behind the
@@ -142,6 +166,7 @@ Tested on one setup only:
 | YCbCr 4:2:2 10-bit at 3840x2160 @ 60 Hz with HDR | Active per Windows and the NVIDIA driver |
 | Monitor's colour primaries, white point and gamma | In the EDID Windows reads back; colour accuracy not measured |
 | Extra modes (2560x1440 @ 60, 2560x1080 @ 60, 3440x1440 @ 50 / 30), each with RGB 10-bit and HDR | Work; picture checked on the monitor |
+| `-ColorProfile`: generate, install, set as default, uninstall | Works; profile passes Windows' validity check. Colour accuracy not measured, and not viewed with HDR off |
 | HLG, `Range`, 16-bit colour | Not tested (the test monitor does not have them) |
 | `Audio` | Generated EDID checked only; not installed or listened to |
 | USB capture while an override is active | Not tested |
