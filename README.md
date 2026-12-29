@@ -77,8 +77,51 @@ at 3440x1440 @ 60 Hz, in HDR 10-bit and in SDR 8-bit alike, while passthrough to
 monitor worked: the 21:9 resolution alone is enough to break capture. 2560x1440 HDR gave
 no frames either. 3840x2160 HDR was captured, but grey and washed out, because the card
 does not tone-map. 1920x1080 @ 60 Hz SDR 8-bit was captured cleanly. If you capture as
-well as pass through, switch to a 16:9 SDR mode while recording, or feed the Ripsaw from
-its own GPU output without the override.
+well as pass through, switch to a 16:9 SDR mode while recording, or use the split setup
+below.
+
+## If you also capture: the split setup
+
+The override is for passthrough only. To keep a 21:9 or HDR monitor at its native mode
+*and* capture it with the Ripsaw, give each its own GPU output:
+
+1. Connect the monitor straight to the GPU. It runs at its native resolution, HDR and
+   refresh rate, with nothing in between.
+2. Connect the Ripsaw's HDMI IN to another GPU output and leave its HDMI OUT empty.
+   Uninstall the override (`-Uninstall`), set that display to 1920x1080 @ 60 Hz, HDR off,
+   and keep it as an *extended* display. Windows' Duplicate mode is not suitable: it
+   switches HDR off on the monitor.
+3. Copy the monitor onto the Ripsaw display with `Start-RipsawMirror.ps1`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Start-RipsawMirror.ps1 -ListMonitors
+powershell -ExecutionPolicy Bypass -File .\Start-RipsawMirror.ps1 -Source GSM772E
+```
+
+The script needs [OBS Studio](https://obsproject.com/) 30 or newer on the PC. It uses OBS
+only as a copier: it creates a profile and scene collection named `RipsawMirror` with a
+Display Capture of the source monitor, and starts OBS with a fullscreen projector on the
+Ripsaw display. The capturing computer then receives a clean 1080p60 SDR picture of the
+monitor; streaming and recording software can stay on that computer.
+
+| Option | Effect |
+|---|---|
+| `-Fit Letterbox` (default) | Whole picture, black bars where the shapes differ |
+| `-Fit Crop` | Fills the frame and cuts off the overhanging sides |
+| `-Fit Stretch` | Fills the frame and distorts the picture |
+| `-KeepHdrToneMapping` | OBS tone-maps HDR itself. By default the monitor is captured as SDR and Windows converts, which matched the plain SDR desktop's brightness on the test setup; OBS's own tone mapping came out dimmer |
+| `-NoAudio` | Does not send the PC's sound to the Ripsaw's HDMI audio |
+| `-ProjectorMonitor <n>` | OBS's number for the Ripsaw display, if the projector opens on the wrong screen |
+| `-Stop` | Closes OBS |
+
+Things to know:
+
+- OBS must stay running, minimised on the taskbar. Hidden in the tray, the projector shows
+  an empty frame.
+- It does not start with Windows; run the script again after a reboot.
+- It turns on OBS's "Save projectors on exit" setting and makes `RipsawMirror` OBS's
+  current profile. Your other profiles and scenes are not changed.
+- The mouse pointer is included in the copy. Protected video (DRM) shows as black.
 
 ## Requirements
 
@@ -185,6 +228,8 @@ Tested on one setup only:
 | USB capture at 3840x2160 @ 60 HDR 8-bit (override active) | Picture, but grey and washed out (HDR is not tone-mapped) |
 | USB capture at 1920x1080 @ 60 SDR 8-bit (override active) | Works; clean picture, correct colour |
 | USB capture at 3840x2160 and 2560x1440 in SDR; captured audio | Not tested |
+| Split setup with `Start-RipsawMirror.ps1` (OBS 33): 3440x1440 HDR monitor on its own output, Ripsaw at 1920x1080 SDR | Works; whole desktop captured letterboxed, legible, brightness matching the plain SDR desktop (judged from stills in OBS on a Mac) |
+| Split setup: `-Fit Crop` / `Stretch`, sound through the Ripsaw, smoothness of motion | Not tested |
 | AMD and Intel graphics | Not tested |
 
 Reports from other setups are welcome.
